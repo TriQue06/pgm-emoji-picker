@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from time import monotonic, sleep
 
 from gi.repository import Gio, GLib
 
@@ -64,17 +65,37 @@ def stop_panel():
         if not any(error.matches(Gio.dbus_error_quark(), code) for code in (
                 Gio.DBusError.SERVICE_UNKNOWN, Gio.DBusError.NAME_HAS_NO_OWNER, Gio.DBusError.UNKNOWN_METHOD)):
             raise
+        return
+    deadline = monotonic() + 2
+    while monotonic() < deadline:
+        running, = dbus("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                        "NameHasOwner", "(s)", (APP,))
+        if not running:
+            return
+        sleep(0.05)
+    raise SystemExit(f"{NAME} did not stop. Close it and run the installer again.")
 
 
 def activate_script(enabled):
     command = ["kwriteconfig6", "--file", "kwinrc", "--group", "Plugins", "--key", PLUGIN + "Enabled"]
     run(*command, "--type", "bool", "true") if enabled else run(*command, "--delete")
     dbus("org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure")
-    dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "start")
+    if enabled:
+        dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "start")
 
 
 def assign(action, values):
     accel("setForeignShortcut", "(asai)", (action, values))
+
+
+def wait_for_shortcut():
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        owners, = accel("getGlobalShortcutsByKey", "(i)", (PERIOD,))
+        if any(item[0] == ACTION and item[2] == "kwin" for item in owners):
+            return True
+        sleep(0.1)
+    return False
 
 
 def uninstall():
@@ -145,8 +166,9 @@ Exec=/usr/bin/busctl --user call {APP} /io/github/local/EmojiPanel {APP} Authori
     run("kpackagetool6", "-t", "KWin/Script", "-u" if package.exists() else "-i", str(ROOT / "kwin"))
     dbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "(s)", (PLUGIN,))
     activate_script(True)
-    owners, = accel("getGlobalShortcutsByKey", "(i)", (PERIOD,))
-    if not any(item[0] == ACTION and item[2] == "kwin" for item in owners):
+    if not wait_for_shortcut():
+        if fresh:
+            uninstall()
         raise SystemExit("KWin did not activate the shortcut. Rerun the installer or sign out and back in to Plasma.")
     print(f"Press Meta + . to open {NAME}.")
     keyboard_owners, = accel("getGlobalShortcutsByKey", "(i)", (KEYBOARD_KEY,))
