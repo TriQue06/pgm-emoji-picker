@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "KWin/Script",
+  "KPlugin": {
+    "Id": "local-emoji-panel",
+    "Name": "pgm emoji picker",
+    "Description": "Emoji paneli kısayolu ve hedef pencere odağı",
+    "Version": "1.0.0",
+    "License": "MIT"
+  },
+  "X-Plasma-API": "javascript",
+  "X-Plasma-MainScript": "code/main.js"
+}
